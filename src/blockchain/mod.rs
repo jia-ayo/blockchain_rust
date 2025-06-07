@@ -2,6 +2,28 @@ use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
 
+pub enum BlockSearch {
+    SearchByIndex(usize),
+    SearchByPreviousHash(Vec<u8>),
+    SearchByBlockHash(Vec<u8>),
+    SearchByNonce(i32),
+    SearchByTimeStamp(u128),
+    SearchByTransaction(Vec<u8>),
+}
+
+pub enum BlockSearchResult<'a> {
+    //indicate the block reference attacking to the tag value
+    //has the same life time as the block
+    Success(&'a Block),
+    FailOfEmptyBlocks,
+    FailOfIndex(usize),
+    FailOfPreviousHash(Vec<u8>),
+    FailOfBlockHash(Vec<u8>),
+    FailOfNonce(i32),
+    FailOfTimeStamp(u128),
+    FailOfTransaction(Vec<u8>),
+}
+
 #[derive(Debug)]
 pub struct Block {
     nonce: i32,
@@ -57,11 +79,9 @@ impl Block {
             bin.extend(tx.clone());
         }
 
-        let mut hasher =Sha256::new();
+        let mut hasher = Sha256::new();
         hasher.update(bin);
         hasher.finalize().to_vec()
-
-
     }
 }
 
@@ -101,8 +121,79 @@ impl BlockChain {
 
     pub fn last_block(&self) -> &Block {
         if self.chain.len() > 1 {
-            return &self.chain[self.chain.len()-1]; 
+            return &self.chain[self.chain.len() - 1];
         }
         &self.chain[0]
+    }
+
+    pub fn search_block(&self, search: BlockSearch) -> BlockSearchResult {
+        for (idx, block) in self.chain.iter().enumerate() {
+            match search {
+                BlockSearch::SearchByIndex(index) => {
+                    if idx == index {
+                        return BlockSearchResult::Success(block);
+                    }
+                    if index >= self.chain.len() {
+                        return BlockSearchResult::FailOfIndex(index);
+                    }
+                }
+                BlockSearch::SearchByPreviousHash(ref hash) => {
+                    /*
+                    enum matching can cause ownership transfer, the hash value
+                    attach to the search is transfered to local variable of hash here,
+                    when we go to the end of the code block here, the hash will be
+                    dropped, then in the next round, we ewill have not value to get.
+                     */
+                    if block.previous_hash == *hash {
+                        return BlockSearchResult::Success(block);
+                    }
+                    if idx >= self.chain.len() {
+                        //te data type for FailOfPreviousHash is
+                        //Vec<u8 but hash is &Vec<u8>
+                        //to_vec will cause the &Vec<u8> to clone its Vec<u8> data
+                        return BlockSearchResult::FailOfPreviousHash(hash.to_vec());
+                    }
+                }
+                BlockSearch::SearchByBlockHash(ref hash) => {
+                    if block.hash() == *hash {
+                        return BlockSearchResult::Success(block);
+                    }
+
+                    if idx >= self.chain.len() {
+                        return BlockSearchResult::FailOfBlockHash(hash.to_vec());
+                    }
+                }
+
+                BlockSearch::SearchByNonce(nonce) => {
+                    if block.nonce == nonce {
+                        return BlockSearchResult::Success(block);
+                    }
+                    if idx >= self.chain.len() {
+                        return BlockSearchResult::FailOfNonce(nonce);
+                    }
+                }
+
+                BlockSearch::SearchByTimeStamp(time_stamp) => {
+                    if block.time_stamp == time_stamp {
+                        return BlockSearchResult::Success(block);
+                    }
+                    if idx >= self.chain.len() {
+                        return BlockSearchResult::FailOfTimeStamp(time_stamp);
+                    }
+                }
+
+                BlockSearch::SearchByTransaction(ref transaction) => {
+                    for tx in block.transactions.iter() {
+                        if tx == transaction {
+                            return BlockSearchResult::Success(block);
+                        }
+                        if idx >= self.chain.len() {
+                            return BlockSearchResult::FailOfTransaction(transaction.to_vec());
+                        }
+                    }
+                }
+            }
+        }
+        return BlockSearchResult::FailOfEmptyBlocks;
     }
 }
