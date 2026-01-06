@@ -1,6 +1,14 @@
-use std::time::SystemTime;
-
 use sha2::{Digest, Sha256};
+use std::time::SystemTime;
+use transaction::*;
+pub mod transaction;
+use std::ops::AddAssign;
+
+pub trait Serilization<T> {
+    fn serialization(&self) -> Vec<u8>;
+    //static
+    fn deserialization(bytes: Vec<u8>) -> T;
+}
 
 pub enum BlockSearch {
     SearchByIndex(usize),
@@ -31,6 +39,20 @@ pub struct Block {
     time_stamp: u128,
     transactions: Vec<Vec<u8>>,
     //lot of methods here, scroll up to see the defination of the struct
+}
+
+/*
+x u32
+x += 2; 2 => u32
+AddAssign<Rhs=Self> {
+    type
+}
+*/
+
+impl AddAssign<i32> for Block {
+    fn add_assign(&mut self, rhs: i32) {
+        self.nonce += rhs;
+    }
 }
 
 /*
@@ -104,7 +126,11 @@ impl BlockChain {
     }
 
     pub fn create_block(&mut self, nonce: i32, previouse_hash: Vec<u8>) {
-        let b = Block::new(nonce, previouse_hash);
+        let mut b = Block::new(nonce, previouse_hash);
+        for tx in self.transaction_pool.iter() {
+            b.transactions.push(tx.clone());
+        }
+        self.transaction_pool.clear();
         self.chain.push(b);
     }
 
@@ -195,5 +221,13 @@ impl BlockChain {
             }
         }
         return BlockSearchResult::FailOfEmptyBlocks;
+    }
+    pub fn add_transaction(&mut self, tx: &impl Serilization<Transaction>) {
+        for tx_in_pool in self.transaction_pool.iter() {
+            if *tx_in_pool == tx.serialization() {
+                return;
+            }
+        }
+        self.transaction_pool.push(tx.serialization());
     }
 }
