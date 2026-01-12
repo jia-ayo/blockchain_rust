@@ -32,46 +32,23 @@ fn get_block_search_result(result: BlockSearchResult) {
 }
 
 fn main() {
-    // let mut block_chain = BlockChain::new();
-    // println!("Block chain:{:?}", block_chain);
-    // block_chain.print();
+    let my_blockchain_address = "my blockchain address";
+    let mut block_chain = BlockChain::new(my_blockchain_address.into());
+    block_chain.print();
 
-    // let previous_hash = block_chain.last_block().hash();
-    // let hash_to_find = previous_hash.clone();
+    block_chain.add_transaction(&Transaction::new( "A".into(), "B".into(), 1));
+    block_chain.mining();
+    block_chain.print();
 
-    // block_chain.create_block(1, previous_hash);
-    // block_chain.print();
+    block_chain.add_transaction(&Transaction::new( "C".into(), "D".into(), 4));
+    block_chain.add_transaction(&Transaction::new( "X".into(), "Y".into(), 3));
+    block_chain.mining();
+    block_chain.print();
 
-    // let tx = Transaction::new(
-    //     "sender".as_bytes().to_vec(),
-    //     "recipient".as_bytes().to_vec(),
-    //     100,
-    // );
+    println!("value for miner: {}", block_chain.calculate_total_amount(my_blockchain_address.into()));
+    println!("value for A: {}", block_chain.calculate_total_amount("A".into()));
+    println!("value for C: {}", block_chain.calculate_total_amount("C".into()));
+    println!("value for D: {}", block_chain.calculate_total_amount("D".into()));
 
-    // println!("transaction for display trait: {}", tx);
-
-    // println!("transaction before serielization: {:?}", tx);
-    // let tx_bin = tx.serialization();
-    // println!("bin of tx: {:?}", tx_bin);
-
-    // let tx_1 = Transaction::deserialization(tx_bin);
-    // println!("transaction from bin: {:?}", tx_1);
-    // block_chain.add_transaction(&tx);
-
-    // let previous_hash = block_chain.last_block().hash();
-    // block_chain.create_block(2, previous_hash);
-    // block_chain.print();
-
-    // let result = block_chain.search_block(BlockSearch::SearchByIndex(1));
-    // get_block_search_result(result);
-    // let result = block_chain.search_block(BlockSearch::SearchByIndex(5));
-    // get_block_search_result(result);
-    // let result = block_chain.search_block(BlockSearch::SearchByPreviousHash(hash_to_find));
-    // get_block_search_result(result);
-
-    let mut block = Block::new(0,"previouse hash".as_bytes().to_vec() );
-    println!("block before +=1 is :{:?}", block);
-    block += 1;
-    println!("block after +=1 is :{:?}", block )
-
+    
 }

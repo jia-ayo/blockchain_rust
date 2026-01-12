@@ -4,6 +4,10 @@ use transaction::*;
 pub mod transaction;
 use std::ops::AddAssign;
 
+use std::time::Instant;
+use std::cmp::PartialEq;
+use std::ops::Index;
+
 pub trait Serilization<T> {
     fn serialization(&self) -> Vec<u8>;
     //static
@@ -56,6 +60,22 @@ impl AddAssign<i32> for Block {
 }
 
 /*
+trait PartialEq<Rhs> = Self> where Rhs : ?Sized {
+   fn eq(&self, other :Rhs) -> bool;
+    fn nq(&self, other :Rhs) -> bool {
+        !self->eql(self, other)
+    }
+}
+*/
+impl PartialEq for Block {
+    fn eq(&self, other: &Self) -> bool {
+        let self_hash = self.hash();
+        let other_hash = other.hash();
+        self_hash == other_hash
+    }
+}
+
+/*
 CamelCase for name of struct, snake_case for name fielda
 */
 
@@ -88,7 +108,10 @@ impl Block {
         println!("nonce: {}", self.nonce);
         //print vector, ask compiler to do it
         println!("previouse hash: {:?}", self.previous_hash);
-        println!("transactions: {:?}", self.transactions);
+        for (idx, tx) in self.transactions.iter().enumerate() {
+                let transaction = Transaction::deserialization(tx.to_vec());
+                println!("the {}'th transaction is : {}", idx, transaction);
+        }
     }
 
     pub fn hash(&self) -> Vec<u8> {
@@ -111,16 +134,49 @@ impl Block {
 pub struct BlockChain {
     transaction_pool: Vec<Vec<u8>>,
     chain: Vec<Block>,
+    blockchain_address: String,
 }
 
+/*
+trait Index<idx> {
+    type Output: ?Sized
+    fn index(&self, index: idx) -> &Self.Output;
+}
+*/
+
+impl Index<usize> for BlockChain {
+    type Output = Block;
+    fn index(&self, index: usize) -> &Self::Output {
+        let res = self.chain.get(index);
+        match res {
+            Some(block) => {
+                return block
+            }
+            None => {
+                panic!("Index out of range for the chain")
+            }
+        }
+    }    
+}
+
+
+
 impl BlockChain {
-    pub fn new() -> Self {
+    const DIFFUCULTY:usize =3 ;
+    const MINING_SENDER: &str = "THE BLOCKCHAIN";
+    const MINING_REWARD: u64  = 1;
+    pub fn new(address: String) -> Self {
         let mut bc = BlockChain {
             transaction_pool: Vec::<Vec<u8>>::new(),
             chain: Vec::<Block>::new(),
+            blockchain_address: address,
         };
 
-        bc.create_block(0, vec![0 as u8; 32]);
+        let b= Block::new(0, vec![0 as u8; 32]);
+
+        // bc.create_block(0, vec![0 as u8; 32]);
+        bc.chain.push(b);
+        bc.mining();
 
         bc
     }
@@ -131,6 +187,12 @@ impl BlockChain {
             b.transactions.push(tx.clone());
         }
         self.transaction_pool.clear();
+
+        let now = Instant::now();
+        let proof_hash  = BlockChain::do_proof_of_work(&mut b);
+        let elapsed = now.elapsed();
+        println!("compute time: {:?}\nproof for the current block is :{:?}", elapsed, proof_hash);
+
         self.chain.push(b);
     }
 
@@ -229,5 +291,59 @@ impl BlockChain {
             }
         }
         self.transaction_pool.push(tx.serialization());
+    }
+
+    fn do_proof_of_work(block: &mut Block) -> String {
+        loop{
+            let hash = block.hash();
+            let hash_str =hex::encode(&hash);
+            if hash_str[0..BlockChain::DIFFUCULTY] == "0".repeat(BlockChain::DIFFUCULTY){
+                return hash_str;
+            }
+            *block += 1; 
+        }
+    }
+
+    pub fn mining(&mut self) -> bool {
+        /*
+        when a block is mined, a transaction need to created to record the value thar 
+        the blockchain send to te miner
+         */
+        let tx = Transaction::new(
+        BlockChain::MINING_SENDER.clone().into(), 
+        self.blockchain_address.clone().into(), 
+         BlockChain::MINING_REWARD
+        );
+
+        self.add_transaction(&tx);
+        self.create_block(0, self.last_block().hash());
+        true
+    }
+
+    pub fn calculate_total_amount(&self, address: String) -> i64 {
+        let mut total_amount: i64 = 0;
+        for i in 0..self.chain.len() {
+            let block = &self[i];
+            for t in block.transactions.iter() {
+                let tx = Transaction::deserialization(t.clone());
+                let value = tx.value;
+                /*
+                into is a trait used to convert one type into another,
+                String implement many type of into trait, such as into<str>, into<i32>, 
+                    into<u64> ..., into<Vec<u8>>
+                we need to tell the compiler which trait twe should  use that is 
+                        into<Vec<u8>>
+                 */
+                if <String as Into<Vec<u8>>>::into(address.clone()) == tx.recipient_address {
+                    total_amount += value as i64
+                } 
+                if <String as Into<Vec<u8>>>::into(address.clone()) == tx.sender_address {
+                    total_amount -= value as i64
+                } 
+               
+            }
+            
+        }
+         total_amount
     }
 }
