@@ -1,54 +1,68 @@
-pub mod blockchain;
-use crate::blockchain::{Block, Serilization, transaction::Transaction};
-use blockchain::{BlockChain, BlockSearch, BlockSearchResult};
-
-fn get_block_search_result(result: BlockSearchResult) {
-    match result {
-        BlockSearchResult::Success(block) => {
-            println!("find given block: {:?}", block)
-        }
-        BlockSearchResult::FailOfIndex(index) => {
-            println!("Fail to find block with given index: {}", index)
-        }
-        BlockSearchResult::FailOfEmptyBlocks => {
-            println!("The blockchain is empty")
-        }
-        BlockSearchResult::FailOfPreviousHash(hash) => {
-            println!("no block has given previous hash as: {:?}", hash)
-        }
-        BlockSearchResult::FailOfBlockHash(hash) => {
-            println!("no block has nonce as : {:?}", hash)
-        }
-        BlockSearchResult::FailOfNonce(nonce) => {
-            println!("no block has nonce as: {}", nonce)
-        }
-        BlockSearchResult::FailOfTimeStamp(time_stamp) => {
-            println!("no block has time stamp as : {}", time_stamp);
-        }
-        BlockSearchResult::FailOfTransaction(transaction) => {
-            println!("no block contains given tansaction: {:?}", transaction)
-        }
-    }
-}
+use p256::ecdsa::{Signature, SigningKey, VerifyingKey, signature::{Signer, Verifier}};
+use rand_core::OsRng;
 
 fn main() {
-    let my_blockchain_address = "my blockchain address";
-    let mut block_chain = BlockChain::new(my_blockchain_address.into());
-    block_chain.print();
 
-    block_chain.add_transaction(&Transaction::new( "A".into(), "B".into(), 1));
-    block_chain.mining();
-    block_chain.print();
+    let gen_signing_key= || 
+        SigningKey::random(&mut OsRng)
+    ;
+    //generate the key pair, public key and private key
+    //32 byte random number
+    let signing_key = gen_signing_key();
+    let mut verifying_key: Option<VerifyingKey> =None; 
+    let mut gen_verifying_key = |private_key: &SigningKey| {
+        verifying_key = Some(VerifyingKey::from(private_key));
 
-    block_chain.add_transaction(&Transaction::new( "C".into(), "D".into(), 4));
-    block_chain.add_transaction(&Transaction::new( "X".into(), "Y".into(), 3));
-    block_chain.mining();
-    block_chain.print();
+    };
 
-    println!("value for miner: {}", block_chain.calculate_total_amount(my_blockchain_address.into()));
-    println!("value for A: {}", block_chain.calculate_total_amount("A".into()));
-    println!("value for C: {}", block_chain.calculate_total_amount("C".into()));
-    println!("value for D: {}", block_chain.calculate_total_amount("D".into()));
+    gen_verifying_key(&signing_key);
+    // let verifying_key = VerifyingKey::from(&signing_key);
 
+    println!("private key: {:?}", signing_key.to_bytes());
+    println!("public key: {:?}", verifying_key.unwrap().to_encoded_point(false));
+
+    let message = b"Hello world!";
+
+    //sign message, encrypt the message with the private key
+    let signature: Signature = signing_key.sign(message);
+    println!(
+        "Signature: {:?}", signature
+    );
+
+    let res = verifying_key.unwrap().verify(message, &signature);
+    match res {
+        Ok(_) => println!("Signature verfiied ok"),
+        Err(_) => println!("signatureto verify is fal")
+    }
     
 }
+
+
+// fn get_block_search_result(result: BlockSearchResult) {
+//     match result {
+//         BlockSearchResult::Success(block) => {
+//             println!("find given block: {:?}", block)
+//         }
+//         BlockSearchResult::FailOfIndex(index) => {
+//             println!("Fail to find block with given index: {}", index)
+//         }
+//         BlockSearchResult::FailOfEmptyBlocks => {
+//             println!("The blockchain is empty")
+//         }
+//         BlockSearchResult::FailOfPreviousHash(hash) => {
+//             println!("no block has given previous hash as: {:?}", hash)
+//         }
+//         BlockSearchResult::FailOfBlockHash(hash) => {
+//             println!("no block has nonce as : {:?}", hash)
+//         }
+//         BlockSearchResult::FailOfNonce(nonce) => {
+//             println!("no block has nonce as: {}", nonce)
+//         }
+//         BlockSearchResult::FailOfTimeStamp(time_stamp) => {
+//             println!("no block has time stamp as : {}", time_stamp);
+//         }
+//         BlockSearchResult::FailOfTransaction(transaction) => {
+//             println!("no block contains given tansaction: {:?}", transaction)
+//         }
+//     }
+// }
