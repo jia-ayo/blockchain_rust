@@ -3,14 +3,23 @@ use p256::ecdsa::{
     Signature, SigningKey, VerifyingKey,
 };
 use rand_core::OsRng;
-use sha2::{Sha256, Digest};
-use ripemd160::{Ripemd160, Digest as RipDigest};
+use ripemd160::{Digest as RipDigest, Ripemd160};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 pub struct Wallet {
     pub signing_key: SigningKey,
     pub verifying_key: VerifyingKey,
     address: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Transaction {
+    pub sender: String,
+    pub recipient: String,
+    pub amount: u64,
+    pub public_key: String,
+    pub signature: String,
+}
 /*
 1. do sha256 hash on the x,y of public key
 2. do ripemd160 hash on the result of step 1 and we will get 20 bytes result
@@ -28,32 +37,30 @@ impl Wallet {
         let verifying_key = signing_key.verifying_key().clone();
         let mut address = String::new();
         let mut gen_address = || {
-            let key_points = verifying_key
-                .to_encoded_point(false); // uncompressed form
+            let key_points = verifying_key.to_encoded_point(false); // uncompressed form
             if let (Some(x), Some(y)) = (key_points.x(), key_points.y()) {
                 let mut pub_key_bytes = Vec::with_capacity(x.len() + y.len());
                 pub_key_bytes.extend_from_slice(x);
                 pub_key_bytes.extend_from_slice(y);
-                //sha256 on public key 
+                //sha256 on public key
                 let hash = Sha256::digest(&pub_key_bytes);
                 //ripemd160 on the result of sha256
                 let mut hasher = Ripemd160::new();
                 hasher.update(&hash);
-                let mut hash_result =  hasher.finalize().to_vec();
+                let mut hash_result = hasher.finalize().to_vec();
                 //add version byte in front of ripemd160 result
                 hash_result.insert(0, 0x00);
                 //sha256 on the previous result
-                let hash2= Sha256::digest(&hash_result);
+                let hash2 = Sha256::digest(&hash_result);
                 //sha256 on the previous sha256 result
-                let hash3= Sha256::digest(&hash2);
+                let hash3 = Sha256::digest(&hash2);
                 //take first 4 bytes as checksum
                 let checksum = &hash3[..4];
                 //add the checksum to the end of extenefed ripemd160 result
                 let full_hash = [hash_result, checksum.to_vec()].concat();
                 //base58 encode the final result
                 address = bs58::encode(full_hash).into_string();
-              } else {
-
+            } else {
             }
         };
         gen_address();
@@ -61,7 +68,7 @@ impl Wallet {
         Self {
             signing_key,
             verifying_key,
-            address
+            address,
         }
     }
 
@@ -82,5 +89,58 @@ impl Wallet {
 
     pub fn get_address(&self) -> String {
         self.address.clone()
+    }
+
+    pub fn sign_transaction(&self, reciever: &String, amount: u64) -> Transaction {
+        let mut transaction = Transaction {
+            sender: self.get_address(),
+            recipient: reciever.clone(),
+            amount,
+            public_key: self.public_key_str(),
+            signature: String::new(),
+        };
+
+        let serialized_str = serde_json::to_string(&transaction).unwrap();
+        let serialized = serialized_str.as_bytes();
+        let sig: Signature = self.signing_key.sign(serialized);
+        transaction.signature = hex::encode(sig.to_bytes());
+        transaction
+    }
+
+    pub fn verify_transaction(transaction: &Transaction) -> bool {
+        let signature_str = transaction.signature.clone();
+        let signature_bin = hex::decode(signature_str).unwrap();
+        let mut transaction_clone = transaction.clone();
+        transaction_clone.signature = String::new();
+
+        let serialized_str = serde_json::to_string(&transaction_clone).unwrap();
+        let serialzed = serialized_str.as_bytes();
+
+        //convert the signature from string to INSTANCE OF Signature STRUCT
+        //need to make sure bianary data is 64 bytes long
+
+        let sig_array: [u8; 64] = signature_bin.try_into().unwrap();
+
+        //param for from_bytes is GenerricArray<u8, U64>
+        let signature = match Signature::from_bytes(&sig_array.into()) {
+            Ok(sig) => sig,
+            Err(e) => {
+                println!("error: {:?}", e);
+                return false;
+            }
+        };
+
+        let public_key_str = transaction_clone.public_key.clone();
+        //convert the binary data into the verifying key object
+        let mut public_key_bin = hex::decode(public_key_str).unwrap();
+        /*
+        if we want to convert binary data into verfyingkey, we need to  make sure the
+        binary data is in sec1 format: [0x04 || x cordinate || y cordinate]
+        public_key_bin => [x || y]
+        insert (0x04)
+         */
+        public_key_bin.insert(0, 0x04);
+        let public_key = VerifyingKey::from_sec1_bytes(&public_key_bin).unwrap();
+        public_key.verify(serialzed, &signature).is_ok()
     }
 }
