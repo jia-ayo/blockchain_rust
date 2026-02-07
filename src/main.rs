@@ -1,39 +1,13 @@
+pub mod apiserver;
 pub mod blockchain;
-pub mod wallet;
-use blockchain::BlockChain;
-use wallet::Wallet;
+pub  mod wallet;
+use crate::apiserver::ApiServer;
+use actix_web::middleware::Logger;
 
-fn main() {
-    let wallet = Wallet::new();
-    println!("private key : {}", wallet.private_key_str());
-    println!("public key : {}", wallet.public_key_str());
-    println!("address : {}", wallet.get_address());
 
-    let transaction = wallet.sign_transaction(&"0x123456789".to_string(), 100);
-
-    println!("transaction: {:?}", &transaction);
-    println!("verify: {}", Wallet::verify_transaction(&transaction));
-
-    let wallet_miner = Wallet::new();
-    let wallet_a = Wallet::new();
-    let wallet_b = Wallet::new();
-
-    let tx_a_b = wallet_a.sign_transaction(&wallet_b.get_address(), 100);
-    let mut blockchain = BlockChain::new(wallet_miner.get_address());
-    let is_add = blockchain.add_transaction(&tx_a_b);
-    println!("Added: {}", is_add);
-    blockchain.mining();
-    blockchain.print();
-    println!(
-        "A: {:?}",
-        blockchain.calculate_total_amount(wallet_a.get_address())
-    );
-    println!(
-        "B: {:?}",
-        blockchain.calculate_total_amount(wallet_b.get_address())
-    );
-    println!(
-        "Miner: {:?}",
-        blockchain.calculate_total_amount(wallet_miner.get_address())
-    );
+#[actix_web::main]
+async fn main() {
+    env_logger::init();
+    let server = ApiServer::new(5000);
+    server.run().await;
 }

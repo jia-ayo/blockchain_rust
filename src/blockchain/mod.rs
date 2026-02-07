@@ -9,6 +9,8 @@ use std::ops::Index;
 use std::time::Instant;
 
 use crate::wallet::{Transaction as WalletTransaction, Wallet};
+use serde::{Deserialize, Serialize};
+use serde_json;
 
 pub trait Serilization<T> {
     fn serialization(&self) -> Vec<u8>;
@@ -38,7 +40,7 @@ pub enum BlockSearchResult<'a> {
     FailOfTransaction(Vec<u8>),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Block {
     nonce: i32,
     previous_hash: Vec<u8>,
@@ -132,7 +134,7 @@ impl Block {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct BlockChain {
     transaction_pool: Vec<Vec<u8>>,
     chain: Vec<Block>,
