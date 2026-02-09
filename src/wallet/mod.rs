@@ -13,6 +13,13 @@ pub struct Wallet {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct WalletData {
+    pub public_key : String,
+    pub private_key : String,
+    pub blockchain_address : String
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Transaction {
     pub sender: String,
     pub recipient: String,
@@ -69,6 +76,14 @@ impl Wallet {
             signing_key,
             verifying_key,
             address,
+        }
+    }
+
+    pub fn get_wallet_data(&self) -> WalletData {
+        WalletData {
+            private_key: self.private_key_str(),
+            public_key: self.public_key_str(),
+            blockchain_address: self.get_address()
         }
     }
 
