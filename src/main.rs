@@ -1,9 +1,8 @@
 pub mod apiserver;
 pub mod blockchain;
-pub  mod wallet;
+pub mod wallet;
 use crate::apiserver::ApiServer;
 use actix_web::middleware::Logger;
-
 
 #[actix_web::main]
 async fn main() {

@@ -1,37 +1,60 @@
-use crate::blockchain::BlockChain;
+use crate::blockchain::{transaction::Transaction as BlockchainTransaction, BlockChain};
 use crate::wallet::{Wallet, WalletData};
 use actix_web::{web, App, HttpResponse, HttpServer};
 use log::{debug, error, info, trace, warn};
-use serde::Deserialize;
-use std::sync::Arc;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+#[derive(Serialize, Debug)]
+pub struct TransactionInBlockchian {
+    transaction_count: usize,
+    transactions: Vec<BlockchainTransaction>,
+}
 
 #[derive(Debug, Clone)]
 pub struct ApiServer {
     port: u16,
-    cache: HashMap<String, BlockChain>, 
+    /*
+    clone the api server, we will only increase the reference count of Arc,
+    and the mutex will remain only one
+     */
+    cache: Arc<Mutex<HashMap<String, BlockChain>>>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct Transaction {
-    pub private_key : String,
+    pub private_key: String,
     pub public_key: String,
     pub blockchain_address: String,
     pub recipient_address: String,
-    pub amount: String
+    pub amount: String,
 }
 
 impl ApiServer {
     pub fn new(port: u16) -> Self {
-        let mut api_server =  ApiServer { 
-            port,
-            cache: HashMap::new()
-        };
+        let cache = Arc::new(Mutex::new(HashMap::new()));
+        let mut api_server = ApiServer { port, cache };
         let wallet_miner = Wallet::new();
-        api_server.cache.insert(
-            "blockchain".to_string(),
-            BlockChain::new(wallet_miner.get_address())
-        );
+        // api_server.cache.insert(
+        //     "blockchain".to_string(),
+        //     BlockChain::new(wallet_miner.get_address())
+        // );
+        {
+            /*
+            get the lock of Mutex will return Result<ApiServer, None>, if we get lock ok,
+            we need to use unwrap to get the ApiServer from Result
+
+            The lock will cause a reference to the mutex, reference to the ApiServer
+            need to release the lock before returning the api_server
+            no unlock method, only way to unlock the mutex is let it go  out of its scope
+             */
+            let mut unlock_cache = api_server.cache.lock().unwrap();
+            unlock_cache.insert(
+                "blockchain".to_string(),
+                BlockChain::new(wallet_miner.get_address()),
+            );
+        }
         return api_server;
     }
 
@@ -127,31 +150,62 @@ impl ApiServer {
                         <button id="send_money">Send</button>
                     </div>
                 </div>
-            </body
+            </body>
             </html>
             
             "#
         )
     }
 
-    pub async fn get_trnsaction_handlar(transaction: web::Json<Transaction>)-> HttpResponse {
-        debug!("recieve josn info: {:?}", transaction.into_inner());
-        HttpResponse::Ok().json("transaction")
+    pub async fn get_trnsaction_handlar(
+        data: web::Data<Arc<ApiServer>>,
+        transaction: web::Json<Transaction>,
+    ) -> HttpResponse {
+        let tx = transaction.into_inner();
+        debug!("recieve json info: {:?}", tx);
+        //parse return Result
+        let amount = tx.amount.parse::<f64>().unwrap();
+        //need to create wallet instance from the transaction
+        let wallet = Wallet::new_from(&tx.public_key, &tx.private_key, &tx.blockchain_address);
+        let wallet_tx = wallet.sign_transaction(&tx.recipient_address, amount);
+        let api_server = data.get_ref();
+        let mut unlock_cache = api_server.cache.lock().unwrap();
+        let block_chain = unlock_cache.get_mut("blockchain").unwrap();
+        let add_result = block_chain.add_transaction(&wallet_tx);
+        if !add_result {
+            info!("add trnasaction to blockchain fail");
+            return HttpResponse::InternalServerError().json("add transaction to blockchain failed");
+        }
+        info! {"add transaction to blockchain ok"};
+        return HttpResponse::Ok().json("add transaction to blockchian ok");
+    }
+
+    pub async fn show_transaction(data: web::Data<Arc<ApiServer>>) -> HttpResponse {
+        let api_server = data.get_ref();
+        let mut unlock_cache = api_server.cache.lock().unwrap();
+        let block_chain = unlock_cache.get("blockchain").unwrap();
+        let mut get_transaction = TransactionInBlockchian {
+            transaction_count: 0,
+            transactions: Vec::<BlockchainTransaction>::new(),
+        };
+        get_transaction.transactions = block_chain.get_transaction();
+        get_transactions.transaction_count = get_transactions.transactions.len();
+        debug!("show transactions in chain: {:?}", get_transaction);
+        HttpResponse::Ok().json(get_transaction)
     }
 
     async fn get_wallet_handler() -> HttpResponse {
         let wallet_user = Wallet::new();
         let wallet_data = wallet_user.get_wallet_data();
         HttpResponse::Ok().json(wallet_data)
-
     }
 
     async fn get_index(&self) -> HttpResponse {
-       let blockchain = self.cache.get("blockchain").unwrap();
-       let first_block = blockchain[0].clone();
-       let block_json = serde_json::to_string(&first_block).unwrap();
-       debug!("block json: {:?}", block_json);
-       HttpResponse::Ok().json(block_json)
+        let blockchain = self.cache.get("blockchain").unwrap();
+        let first_block = blockchain[0].clone();
+        let block_json = serde_json::to_string(&first_block).unwrap();
+        debug!("block json: {:?}", block_json);
+        HttpResponse::Ok().json(block_json)
     }
 
     pub async fn get_index_handler(data: web::Data<Arc<ApiServer>>) -> HttpResponse {
@@ -163,32 +217,30 @@ impl ApiServer {
 
     pub async fn run(&self) {
         /*
-         the server will create 4 worker threads to handle requests,
-         share data,
-         use Arc automatic resource counter to wrap the api server
-         */
+        the server will create 4 worker threads to handle requests,
+        share data,
+        use Arc automatic resource counter to wrap the api server
+        */
         let api = Arc::new(self.clone());
 
-        let server= HttpServer::new(
-            move || {
-                App::new()
+        let server = HttpServer::new(move || {
+            App::new()
                 .app_data(web::Data::new(api.clone()))
                 .wrap(actix_web::middleware::Logger::default())
                 .route("/", web::get().to(Self::get_index_handler))
                 .route("/wallet", web::get().to(Self::get_wallet))
                 .route("/get_wallet", web::get().to(Self::get_wallet_handler))
                 .route("/transaction", web::post().to(Self::get_trnsaction_handlar))
-            }
-        );
+                .route("/show_transaction", web::get().to(Self::show_transaction))
+        });
         println!("Server running on port: {}", self.port);
-         server
+        server
             .bind(("0.0.0.0", self.port))
             .unwrap()
             .run()
             .await
             .expect("error running the server");
-        
+
         // let server = HttpServer::new(|| App::new().route("/", web::get().to(Self::get_index)));
-       
     }
 }
