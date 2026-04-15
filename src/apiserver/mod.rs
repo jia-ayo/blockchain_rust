@@ -180,18 +180,18 @@ impl ApiServer {
         return HttpResponse::Ok().json("add transaction to blockchian ok");
     }
 
-    pub async fn show_transaction(data: web::Data<Arc<ApiServer>>) -> HttpResponse {
+    pub async fn show_transactions(data: web::Data<Arc<ApiServer>>) -> HttpResponse {
         let api_server = data.get_ref();
-        let mut unlock_cache = api_server.cache.lock().unwrap();
+        let unlock_cache = api_server.cache.lock().unwrap();
         let block_chain = unlock_cache.get("blockchain").unwrap();
-        let mut get_transaction = TransactionInBlockchian {
+        let mut get_transactions = TransactionInBlockchian {
             transaction_count: 0,
             transactions: Vec::<BlockchainTransaction>::new(),
         };
-        get_transaction.transactions = block_chain.get_transaction();
+        get_transactions.transactions = block_chain.get_transaction();
         get_transactions.transaction_count = get_transactions.transactions.len();
-        debug!("show transactions in chain: {:?}", get_transaction);
-        HttpResponse::Ok().json(get_transaction)
+        debug!("show transactions in chain: {:?}", get_transactions);
+        HttpResponse::Ok().json(get_transactions)
     }
 
     async fn get_wallet_handler() -> HttpResponse {
@@ -201,7 +201,8 @@ impl ApiServer {
     }
 
     async fn get_index(&self) -> HttpResponse {
-        let blockchain = self.cache.get("blockchain").unwrap();
+        let unlock_cache = self.cache.lock().unwrap();
+        let blockchain = unlock_cache.get("blockchain").unwrap();
         let first_block = blockchain[0].clone();
         let block_json = serde_json::to_string(&first_block).unwrap();
         debug!("block json: {:?}", block_json);
@@ -231,7 +232,7 @@ impl ApiServer {
                 .route("/wallet", web::get().to(Self::get_wallet))
                 .route("/get_wallet", web::get().to(Self::get_wallet_handler))
                 .route("/transaction", web::post().to(Self::get_trnsaction_handlar))
-                .route("/show_transaction", web::get().to(Self::show_transaction))
+                .route("/show_transactions", web::get().to(Self::show_transactions))
         });
         println!("Server running on port: {}", self.port);
         server

@@ -164,7 +164,7 @@ impl Index<usize> for BlockChain {
 impl BlockChain {
     const DIFFUCULTY: usize = 3;
     const MINING_SENDER: &str = "THE BLOCKCHAIN";
-    const MINING_REWARD: u64 = 1;
+    const MINING_REWARD: f64 = 1.0;
     pub fn new(address: String) -> Self {
         let mut bc = BlockChain {
             transaction_pool: Vec::<Vec<u8>>::new(),
@@ -287,6 +287,14 @@ impl BlockChain {
         }
         return BlockSearchResult::FailOfEmptyBlocks;
     }
+
+    pub fn get_transaction  (&self) -> Vec<Transaction> {
+        let mut transactions  = Vec::<Transaction>::new();
+        for tx_in_pool in self.transaction_pool.iter() {
+            transactions.push(Transaction::deserialization(tx_in_pool.to_vec()))
+        }
+        transactions
+    }
     pub fn add_transaction(&mut self, tx: &WalletTransaction) -> bool {
         if tx.sender == tx.recipient {
             println!("cannot send money to self");
@@ -300,12 +308,12 @@ impl BlockChain {
             println!("invalid transaction");
             return false;
         }
-        if tx.sender != BlockChain::MINING_SENDER
-            && self.calculate_total_amount(tx.sender.clone()) < tx.amount as i64
-        {
-            println!("Sender does not have enough balance");
-            return false;
-        }
+        // if tx.sender != BlockChain::MINING_SENDER
+        //     && self.calculate_total_amount(tx.sender.clone()) < tx.amount as i64
+        // {
+        //     println!("Sender does not have enough balance");
+        //     return false;
+        // }
         let transaction = Transaction::new(
             tx.sender.as_bytes().to_vec(),
             tx.recipient.as_bytes().to_vec(),
