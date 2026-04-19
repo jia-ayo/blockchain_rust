@@ -137,7 +137,7 @@ impl Block {
 #[derive(Debug, Clone)]
 pub struct BlockChain {
     transaction_pool: Vec<Vec<u8>>,
-    chain: Vec<Block>,
+    pub chain: Vec<Block>,
     blockchain_address: String,
 }
 
@@ -357,8 +357,8 @@ impl BlockChain {
         true
     }
 
-    pub fn calculate_total_amount(&self, address: String) -> i64 {
-        let mut total_amount: i64 = 0;
+    pub fn calculate_total_amount(&self, address: String) -> f64 {
+        let mut total_amount: f64 = 0.0;
         for i in 0..self.chain.len() {
             let block = &self[i];
             for t in block.transactions.iter() {
@@ -372,10 +372,10 @@ impl BlockChain {
                         into<Vec<u8>>
                  */
                 if <String as Into<Vec<u8>>>::into(address.clone()) == tx.recipient_address {
-                    total_amount += value as i64
+                    total_amount += value as f64
                 }
                 if <String as Into<Vec<u8>>>::into(address.clone()) == tx.sender_address {
-                    total_amount -= value as i64
+                    total_amount -= value as f64
                 }
             }
         }
