@@ -145,6 +145,30 @@ impl ApiServer {
                             }
                         })
                     })
+                    function reload_amount() {
+                        const address = $("\#blockchain_address").val()
+                        console.log("get amount for adddress:", address)
+                        const url = `/amount/${address}`
+                        console.log("query amount url: ", url)
+                        $.ajax({
+                            url: url,
+                            type: "GET",
+                            success: function(response) {
+                                let amount = response["amount"]
+                                $("\#input_amount").text(amount)
+                                consoel.log(amount)
+                            },
+                            error: function(error) {
+                                consoel.error(error)
+                            }
+                        })
+                    }
+
+                    $("\#refresh_wallet").click(function(){
+                        reload_amount()
+                    })
+
+                    setInterval(reload_amount, 3000)
                 })
                 </script>
             </head>
