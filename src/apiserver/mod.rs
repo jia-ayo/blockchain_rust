@@ -1,14 +1,21 @@
 use crate::blockchain::{transaction::Transaction as BlockchainTransaction, BlockChain};
-use crate::wallet::{Wallet, WalletData};
-use actix_web::web::Query;
+use crate::wallet::{Transaction as WalletTranaction, Wallet};
 use actix_web::{web, App, HttpResponse, HttpServer};
-use log::{debug, error, info, trace, warn};
+use log::{debug, info};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+#[derive(Serialize, Deserialize, Debug)]
+struct PingResponse {
+    pong: String,
+}
 
 #[derive(Serialize, Debug)]
-pub struct TransactionInBlockchian {
+pub struct TransactionsInBlockChain {
     transaction_count: usize,
     transactions: Vec<BlockchainTransaction>,
 }
@@ -26,6 +33,9 @@ pub struct ApiServer {
     and the mutex will remain only one
      */
     cache: Arc<Mutex<HashMap<String, BlockChain>>>,
+
+    candidates: Arc<Mutex<Vec<String>>>,
+    neighbors: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -38,9 +48,23 @@ pub struct Transaction {
 }
 
 impl ApiServer {
+    const BLOCKCHAIN_PORT_RANGE_START: u16 = 5000;
+    const BLOCKCHAIN_PORT_RANGE_END: u16 = 5003;
+    const NEIGHBOR_IP_RANGE_START: u8 = 0;
+    const NEIGHBOR_IP_RANGE_END: u8 = 1;
+    const NEIGHBOR_IP_SYNC_TIME: u64 = 20;
+
     pub fn new(port: u16) -> Self {
         let cache = Arc::new(Mutex::new(HashMap::new()));
-        let mut api_server = ApiServer { port, cache };
+        
+        let neighbors = Arc::new(Mutex::new(vec![]));
+        let candidates = Arc::new(Mutex::new(vec![]));
+        let mut api_server = ApiServer {
+            port,
+            cache,
+            candidates,
+            neighbors,
+        };
         let wallet_miner = Wallet::new();
         // api_server.cache.insert(
         //     "blockchain".to_string(),
@@ -64,30 +88,37 @@ impl ApiServer {
         return api_server;
     }
 
-    pub async fn get_amount(data: web::Data<Arc<ApiServer>>, path: web::Path<String>) -> HttpResponse {
+    pub async fn handle_ping() -> HttpResponse {
+        info!("receiving ping request.....");
+        let response = PingResponse {
+            pong: "pong".to_string(),
+        };
+        HttpResponse::Ok().json(response)
+    }
+
+    pub async fn get_amount(
+        data: web::Data<Arc<ApiServer>>,
+        path: web::Path<String>,
+    ) -> HttpResponse {
         let address = path.into_inner();
         let api_server = data.get_ref();
         let mut unlock_cache = api_server.cache.lock().unwrap();
         let block_chain = unlock_cache.get_mut("blockchain").unwrap();
         let amount = block_chain.calculate_total_amount(address);
-        let amount_return = QueryAmount{
-            amount,
-        };
+        let amount_return = QueryAmount { amount };
         HttpResponse::Ok().json(amount_return)
-
     }
 
     pub async fn mining(data: web::Data<Arc<ApiServer>>) -> HttpResponse {
         let api_server = data.get_ref();
         let mut unlock_cache = api_server.cache.lock().unwrap();
         let block_chain = unlock_cache.get_mut("blockchain").unwrap();
-        let  is_mined = block_chain.mining();
+        let is_mined = block_chain.mining();
         if !is_mined {
-            return HttpResponse::InternalServerError().json("mining fail")
+            return HttpResponse::InternalServerError().json("mining fail");
         }
 
         HttpResponse::Ok().json("mining ok")
-
     }
 
     async fn get_wallet() -> HttpResponse {
@@ -213,12 +244,61 @@ impl ApiServer {
         )
     }
 
-    pub async fn get_trnsaction_handlar(
+    pub async fn handle_sync_transaction(
+        data: web::Data<Arc<ApiServer>>,
+        transaction: web::Json<WalletTranaction>,
+    ) -> HttpResponse {
+        info!("handle sync transaction...");
+        let wallet_tx = transaction.into_inner();
+        let api_server = data.get_ref();
+        let mut unlock_cache = api_server.cache.lock().unwrap();
+        let block_chain = unlock_cache.get_mut("blockchain").unwrap();
+        let add_result = block_chain.add_transaction(&wallet_tx);
+        if !add_result {
+            info!("sync transaction to blockchain fail");
+            return HttpResponse::InternalServerError().json("sync transaction to blockchain fail");
+        }
+        info!("sync transaction to blockchain ok");
+        return HttpResponse::Ok().json("sync transaction to blockchain ok");
+    }
+
+    pub async fn sync_transaction_with_neighbors(
+        api_server: &ApiServer,
+        transaction: &WalletTranaction,
+    ) -> Result<(), reqwest::Error> {
+        //info!("begin to sync tx with neighbors...");
+        //Mutex<Vec<String>>
+        let neighbors = api_server.neighbors.lock().unwrap();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()?;
+
+        /*
+        Vec<String> is wrapped by Mutex, *neighbors => get the Vec<String> out from
+        Mutex, &*neighbors => &Vec<String>, withour &, it will move all the ip string
+        out from the vector
+        */
+        for neighbor in &*neighbors {
+            let url = format!("http://{}/sync_transaction", neighbor);
+            info!("sync neighbor with url : {}", url);
+            let response = client.post(url).json(transaction).send().await?;
+            info!(
+                "sync tx with neighbor: {} and result is: {}",
+                neighbor,
+                response.text().await?
+            );
+        }
+
+        Ok(())
+    }
+
+    pub async fn get_transaction_handler(
         data: web::Data<Arc<ApiServer>>,
         transaction: web::Json<Transaction>,
     ) -> HttpResponse {
         let tx = transaction.into_inner();
-        debug!("recieve json info: {:?}", tx);
+        debug!("receive json info: {:?}", tx);
         //parse return Result
         let amount = tx.amount.parse::<f64>().unwrap();
         //need to create wallet instance from the transaction
@@ -229,24 +309,26 @@ impl ApiServer {
         let block_chain = unlock_cache.get_mut("blockchain").unwrap();
         let add_result = block_chain.add_transaction(&wallet_tx);
         if !add_result {
-            info!("add trnasaction to blockchain fail");
-            return HttpResponse::InternalServerError().json("add transaction to blockchain failed");
+            info!("add transaction to blockchain fail");
+            return HttpResponse::InternalServerError().json("add transaction to blockchain fail");
         }
-        info! {"add transaction to blockchain ok"};
-        return HttpResponse::Ok().json("add transaction to blockchian ok");
+        info!("add transaction to blockchain ok");
+        //Return a Future object
+        let _ = Self::sync_transaction_with_neighbors(api_server, &wallet_tx).await;
+        return HttpResponse::Ok().json("add transaction to blockchain ok");
     }
 
-    pub async fn show_transactions(data: web::Data<Arc<ApiServer>>) -> HttpResponse {
+    pub async fn show_transaction(data: web::Data<Arc<ApiServer>>) -> HttpResponse {
         let api_server = data.get_ref();
         let unlock_cache = api_server.cache.lock().unwrap();
         let block_chain = unlock_cache.get("blockchain").unwrap();
-        let mut get_transactions = TransactionInBlockchian {
+        let mut get_transactions = TransactionsInBlockChain {
             transaction_count: 0,
             transactions: Vec::<BlockchainTransaction>::new(),
         };
-        get_transactions.transactions = block_chain.get_transaction();
+        get_transactions.transactions = block_chain.get_transactions();
         get_transactions.transaction_count = get_transactions.transactions.len();
-        debug!("show transactions in chain: {:?}", get_transactions);
+        debug!("show transactions in chain:{:?}", get_transactions);
         HttpResponse::Ok().json(get_transactions)
     }
 
@@ -263,11 +345,9 @@ impl ApiServer {
         HttpResponse::Ok().json(blocks)
     }
 
-
-
     pub async fn get_index_handler(data: web::Data<Arc<ApiServer>>) -> HttpResponse {
-        info!("Recieving request at '/' endpoint");
-        debug!("Handler recieved ApiServer data: {:?}", data);
+        info!("Receiving request at '/' endpoint");
+        debug!("Handler received ApiServer data: {:?}", data);
 
         data.get_ref().get_index().await
     }
@@ -279,7 +359,7 @@ impl ApiServer {
         use Arc automatic resource counter to wrap the api server
         */
         let api = Arc::new(self.clone());
-
+        api.sync_neighbors();
         let server = HttpServer::new(move || {
             App::new()
                 .app_data(web::Data::new(api.clone()))
@@ -287,10 +367,18 @@ impl ApiServer {
                 .route("/", web::get().to(Self::get_index_handler))
                 .route("/wallet", web::get().to(Self::get_wallet))
                 .route("/get_wallet", web::get().to(Self::get_wallet_handler))
-                .route("/transaction", web::post().to(Self::get_trnsaction_handlar))
-                .route("/show_transactions", web::get().to(Self::show_transactions))
+                .route(
+                    "/transaction",
+                    web::post().to(Self::get_transaction_handler),
+                )
+                .route("/show_transactions", web::get().to(Self::show_transaction))
                 .route("/mining", web::get().to(Self::mining))
                 .route("/amount/{adddress}", web::get().to(Self::get_amount))
+                .route("/ping", web::get().to(Self::handle_ping))
+                .route(
+                    "/sync_transaction",
+                    web::post().to(Self::handle_sync_transaction),
+                )
         });
         println!("Server running on port: {}", self.port);
         server
@@ -301,5 +389,92 @@ impl ApiServer {
             .expect("error running the server");
 
         // let server = HttpServer::new(|| App::new().route("/", web::get().to(Self::get_index)));
+    }
+
+    pub fn sync_neighbors(&self) {
+        info!("run sync neighbors....");
+        self.get_neighbors();
+        let api_clone = self.clone();
+        thread::spawn(move || loop {
+            info!("timer thred looping...");
+            api_clone.register_neighbors();
+            thread::sleep(Duration::from_secs(Self::NEIGHBOR_IP_SYNC_TIME));
+        });
+    }
+
+    pub fn register_neighbors(&self) {
+        let candidates = self.candidates.lock().unwrap();
+        let mut neighbors = self.neighbors.lock().unwrap();
+        let candidates_vec = candidates.clone();
+
+        for candidate in &candidates_vec {
+            let contains = neighbors.iter().any(|s| s == candidate);
+            if contains {
+                info!(
+                    "candidate: {} already synced by server with port: {}",
+                    candidate, self.port
+                );
+                continue;
+            }
+
+            info!("ping candidate: {}", candidate);
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            runtime.block_on(self.ping_neighbor(candidate, &mut neighbors));
+        }
+    }
+
+    pub async fn ping_neighbor(
+        &self,
+        candidate: &String,
+        neighbors: &mut Vec<String>,
+    ) -> Result<(), reqwest::Error> {
+        let url = format!("http://{}/ping", candidate);
+        //127.0.0.2:5000
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .no_proxy()
+            .build()?;
+
+        let response = client.get(url.clone()).send().await?;
+
+        if response.status().is_success() {
+            let json: PingResponse = response.json().await.expect("fail to get pong back");
+            if json.pong == "pong" {
+                info!(
+                    "current server with port:{}, ping neighbor with url:{} success",
+                    self.port, url
+                );
+                neighbors.push(candidate.clone());
+            }
+        }
+
+        Ok(())
+    }
+
+    pub fn get_neighbors(&self) {
+        let ip = "127.0.0.1".to_string() + &":".to_string() + &self.port.to_string();
+        let ipv4_regex = Regex::new(
+        r"\b((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\b"
+    ).unwrap();
+        let ips: Vec<String> = ipv4_regex
+            .find_iter(ip.as_str()) //String -> &str
+            .map(|mat| mat.as_str().to_string())
+            .collect();
+        let current_ip = ip.clone();
+        let ip_parts: Vec<&str> = ips[0].split('.').collect();
+        let last_ip = ip_parts[3].parse::<u8>().unwrap();
+        let mut neighbors = self.candidates.lock().unwrap();
+        for port in Self::BLOCKCHAIN_PORT_RANGE_START..=Self::BLOCKCHAIN_PORT_RANGE_END {
+            for ip in Self::NEIGHBOR_IP_RANGE_START..=Self::NEIGHBOR_IP_RANGE_END {
+                let guess_host =
+                    ip_parts[0..3].join(".").to_string() + "." + &(last_ip + ip).to_string();
+                let guess_target = guess_host + ":" + &port.to_string();
+                if guess_target != current_ip {
+                    neighbors.push(guess_target);
+                }
+            }
+        }
+
+        info!("find neighbors: {:?}", neighbors);
     }
 }

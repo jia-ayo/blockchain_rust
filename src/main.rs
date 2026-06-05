@@ -9,7 +9,9 @@ use tokio::runtime::Runtime;
 #[actix_web::main]
 async fn main() {
     env_logger::init();
-    
+    // let server = ApiServer::new(5000);
+    // server.get_neighbours()
+
     let ports = vec![5000, 5001, 5002];
     let mut handles = vec![];
     for port in ports {

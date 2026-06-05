@@ -288,8 +288,15 @@ impl BlockChain {
         return BlockSearchResult::FailOfEmptyBlocks;
     }
 
-    pub fn get_transaction  (&self) -> Vec<Transaction> {
-        let mut transactions  = Vec::<Transaction>::new();
+    pub fn get_transaction(&self) -> Vec<Transaction> {
+        let mut transactions = Vec::<Transaction>::new();
+        for tx_in_pool in self.transaction_pool.iter() {
+            transactions.push(Transaction::deserialization(tx_in_pool.to_vec()))
+        }
+        transactions
+    }
+    pub fn get_transactions(&self) -> Vec<Transaction> {
+        let mut transactions = Vec::<Transaction>::new();
         for tx_in_pool in self.transaction_pool.iter() {
             transactions.push(Transaction::deserialization(tx_in_pool.to_vec()))
         }
