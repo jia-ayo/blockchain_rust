@@ -6,20 +6,21 @@ use rand_core::OsRng;
 use ripemd160::{Digest as RipDigest, Ripemd160};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
 pub struct Wallet {
     pub signing_key: SigningKey,
     pub verifying_key: VerifyingKey,
     address: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Debug, Clone)]
 pub struct WalletData {
     pub public_key: String,
     pub private_key: String,
     pub blockchain_address: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Transaction {
     pub sender: String,
     pub recipient: String,
@@ -27,33 +28,41 @@ pub struct Transaction {
     pub public_key: String,
     pub signature: String,
 }
+
 /*
-1. do sha256 hash on the x,y of public key
-2. do ripemd160 hash on the result of step 1 and we will get 20 bytes result
-3. add version byte in front of the result of step 2 (0x00 for mainnet)
-4. do sha256 hash on the result of step 3
-5. do sha256 hash on the result of step 4
-6. take the first 4 bytes of the result of step 5 as checksum
-7. append the 4 bytes checksum from step 6 at the end of the result from step 3
-8. encord result from step 7 by base58
+1, do sha256 hash on the x,y of public key
+
+2, do ripemd160 hash on the result of step 1 and we will get 20 bytes result
+
+3, add a version byte at the head of result from step 2 (0x00 for mainnet)
+
+4, do sha256 hash on the result of step 3
+
+5, do sha256 hash on the result of step 4,
+
+6, take the first 4 bytes of result of step 5 as checksum
+
+7, append the 4 bytes from step 6 to the end of result from step 3
+
+8, encode result of step 7 by base58
+
 */
 
 impl Wallet {
     pub fn new_from(public_key_str: &String, private_key_str: &String, address: &String) -> Self {
-        //convert the public string to verifykey
-        // resulyt <[u8], None>
+        //convert the public string to VerifyingKey
+        //Result<[u8], None>
         let mut public_key_bin = hex::decode(public_key_str).unwrap();
         public_key_bin.insert(0, 0x04);
         let verifying_key = VerifyingKey::from_sec1_bytes(&public_key_bin).unwrap();
 
         let private_key_bytes = hex::decode(&private_key_str).unwrap();
         /*
-        1. the binary data of private key should be 32 bytes,
-        2. private_key_bytes is vec<u8> convert it to [u8;32], trait of try_into
-        3. input param from_bytes should have type of GenericArray; use the into()
-        to convert[u8; 32] intotypes of GenericArray
+        1, the binary data of private key should be 32 bytes,
+        2, private_key_bytes is Vec<u8>, convert it to [u8;32], trait of try_into
+        3, input param from_bytes should have type of GenericArray, use the into() trait
+        to convert [u8; 32] into type of GenericArray
         */
-
         let private_key_bytes: [u8; 32] = private_key_bytes
             .try_into()
             .expect("Invalid private key hex data");
@@ -70,36 +79,39 @@ impl Wallet {
         let verifying_key = signing_key.verifying_key().clone();
         let mut address = String::new();
         let mut gen_address = || {
-            let key_points = verifying_key.to_encoded_point(false); // uncompressed form
+            let key_points = verifying_key.to_encoded_point(false);
+
             if let (Some(x), Some(y)) = (key_points.x(), key_points.y()) {
                 let mut pub_key_bytes = Vec::with_capacity(x.len() + y.len());
                 pub_key_bytes.extend_from_slice(x);
                 pub_key_bytes.extend_from_slice(y);
                 //sha256 on public key
                 let hash = Sha256::digest(&pub_key_bytes);
-                //ripemd160 on the result of sha256
+                //ripemd160 on the result of step 1
                 let mut hasher = Ripemd160::new();
                 hasher.update(&hash);
                 let mut hash_result = hasher.finalize().to_vec();
-                //add version byte in front of ripemd160 result
+                //add byte version at the front of ripemd160 hash result (0x00 for mainnet)
                 hash_result.insert(0, 0x00);
-                //sha256 on the previous result
+                //do sha256 on the previous result
                 let hash2 = Sha256::digest(&hash_result);
-                //sha256 on the previous sha256 result
+                //do sha256 on the previous result
                 let hash3 = Sha256::digest(&hash2);
-                //take first 4 bytes as checksum
-                let checksum = &hash3[..4];
-                //add the checksum to the end of extenefed ripemd160 result
+                //take the first 4 bytes from previous result as checksum
+                let checksum = &hash[0..4];
+                //add the checksum to the end of extended ripemd160 hash result
                 let full_hash = [hash_result, checksum.to_vec()].concat();
-                //base58 encode the final result
+                //base58 encoding
                 address = bs58::encode(full_hash).into_string();
             } else {
+                //do nothing
             }
         };
+
         gen_address();
 
-        Self {
-            signing_key,
+        Wallet {
+            signing_key, //drop siging_key above
             verifying_key,
             address,
         }
@@ -107,9 +119,9 @@ impl Wallet {
 
     pub fn get_wallet_data(&self) -> WalletData {
         WalletData {
-            private_key: self.private_key_str(),
             public_key: self.public_key_str(),
-            blockchain_address: self.get_address(),
+            private_key: self.private_key_str(),
+            blockchain_address: self.address.clone(),
         }
     }
 
@@ -134,11 +146,11 @@ impl Wallet {
 
     pub fn sign_transaction(&self, reciever: &String, amount: f64) -> Transaction {
         let mut transaction = Transaction {
-            sender: self.get_address(),
+            sender: self.address.clone(),
             recipient: reciever.clone(),
             amount,
-            public_key: self.public_key_str(),
             signature: String::new(),
+            public_key: self.public_key_str(),
         };
 
         let serialized_str = serde_json::to_string(&transaction).unwrap();
@@ -155,14 +167,13 @@ impl Wallet {
         transaction_clone.signature = String::new();
 
         let serialized_str = serde_json::to_string(&transaction_clone).unwrap();
-        let serialzed = serialized_str.as_bytes();
+        let serialized = serialized_str.as_bytes();
 
-        //convert the signature from string to INSTANCE OF Signature STRUCT
-        //need to make sure bianary data is 64 bytes long
-
+        //convert the signature from string to instance of Signature struct
+        //need to make sure the binary data is 64 bytes long
         let sig_array: [u8; 64] = signature_bin.try_into().unwrap();
 
-        //param for from_bytes is GenerricArray<u8, U64>
+        //param for from_bytes is GenericArray
         let signature = match Signature::from_bytes(&sig_array.into()) {
             Ok(sig) => sig,
             Err(e) => {
@@ -172,16 +183,16 @@ impl Wallet {
         };
 
         let public_key_str = transaction_clone.public_key.clone();
-        //convert the binary data into the verifying key object
+        //conver the binary data into VerifyingKey
         let mut public_key_bin = hex::decode(public_key_str).unwrap();
         /*
-        if we want to convert binary data into verfyingkey, we need to  make sure the
-        binary data is in sec1 format: [0x04 || x cordinate || y cordinate]
+        if we want to convert binary data into VerifyingKey, we need to make sure the
+        binary data is in sec1 format: [0x04 || x coordinate || y coordinate]
         public_key_bin => [x || y]
         insert (0x04)
-         */
+        */
         public_key_bin.insert(0, 0x04);
         let public_key = VerifyingKey::from_sec1_bytes(&public_key_bin).unwrap();
-        public_key.verify(serialzed, &signature).is_ok()
+        public_key.verify(serialized, &signature).is_ok()
     }
 }

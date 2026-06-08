@@ -102,8 +102,8 @@ impl ApiServer {
     ) -> HttpResponse {
         let address = path.into_inner();
         let api_server = data.get_ref();
-        let mut unlock_cache = api_server.cache.lock().unwrap();
-        let block_chain = unlock_cache.get_mut("blockchain").unwrap();
+        let unlock_cache = api_server.cache.lock().unwrap();
+        let block_chain = unlock_cache.get("blockchain").unwrap();
         let amount = block_chain.calculate_total_amount(address);
         let amount_return = QueryAmount { amount };
         HttpResponse::Ok().json(amount_return)
@@ -127,32 +127,33 @@ impl ApiServer {
             <!DOCTYPE html>
             <html lang="en">
             <head>
-                <meta charset="UTF-8"/>
-                <title>Wallet</title>
-                <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
-                <script>
-                $(function() {
+               <meta charset="UTF-8"/>
+               <title>Wallet</title>
+               <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+               <script>
+                  $(function(){
                     $.ajax({
                         url: "/get_wallet",
                         method: "GET",
                         success: function(response) {
                             console.log(response);
-                            $("\#public_key").val(response['public_key']);
-                            $("\#private_key").val(response['private_key']);
-                            $("\#blockchain_address").val(response['blockchain_address']);
+                            $("\#public_key").val(response['public_key'])
+                            $("\#private_key").val(response['private_key'])
+                            $("\#blockchain_address").val(response['blockchain_address'])
                         },
                         error: function(error) {
-                            console.info(error);
+                            console.log(error)
                         }
                     })
 
-                    $("\#send_money").click(function() {
+                    $("\#send_money").click(function(){
                         let confirm_text = 'Are you ready to send the given amount?'
-                        let confirm_result = confirm(confirm_text);
+                        let confirm_result = confirm(confirm_text)
                         if (!confirm_result) {
-                            alert('Transaction cancelled');
-                            return;
+                            alert('Transaction cancelled')
+                            return
                         }
+
                         let transaction = {
                             'private_key': $("\#private_key").val(),
                             'blockchain_address': $("\#blockchain_address").val(),
@@ -160,25 +161,26 @@ impl ApiServer {
                             'recipient_address': $("\#recipient_address").val(),
                             'amount': $("\#send_amount").val(),
                         }
-                        
+
                         $.ajax({
                             url: "/transaction",
                             method: "POST",
                             contentType: "application/json",
                             data: JSON.stringify(transaction),
                             success: function(response) {
-                                console.log(response);
-                                alert('success');
+                                console.log(response)
+                                alert('success')
                             },
                             error: function(error) {
-                                console.error(error);
-                                alert('error');
+                                console.error(error)
+                                alert('error')
                             }
                         })
                     })
+
                     function reload_amount() {
                         const address = $("\#blockchain_address").val()
-                        console.log("get amount for adddress:", address)
+                        console.log("get amount for address:", address)
                         const url = `/amount/${address}`
                         console.log("query amount url: ", url)
                         $.ajax({
@@ -187,10 +189,10 @@ impl ApiServer {
                             success: function(response) {
                                 let amount = response["amount"]
                                 $("\#input_amount").text(amount)
-                                consoel.log(amount)
+                                console.log(amount)
                             },
                             error: function(error) {
-                                consoel.error(error)
+                                console.error(error)
                             }
                         })
                     }
@@ -200,46 +202,40 @@ impl ApiServer {
                     })
 
                     setInterval(reload_amount, 3000)
-                })
-                </script>
+                  })
+               </script>
             </head>
             <body>
                 <div>
-                    <div>
-                        <h1>Wallet</h1>
-                        <div id="input_amount">0</div>
-                        <button id="refresh_wallet">Refresh Wallet </button>
-                    </div>
-                    <div>
-                        <div>
-                            <p>Pulic Key</p>
-                            <textarea id="public_key" row="2" cols="100" ></textarea>
-                        </div>
-                        <div>
-                            <p>Private Key</p>
-                            <textarea id="private_key" row="1" cols="100" ></textarea>
-                        </div>
-                        <div>
-                            <p>Blockchain Address</p>
-                            <textarea id="blockchain_address" row="1" cols="100" ></textarea>
-                        </div>
-                    </div>
+                  <h1>Wallet</h1>
+                   <div id="input_amount">0</div>
+                   <button id="refresh_wallet">Refresh Wallet</button>
+                   <p>Publick Key</p>
+                   <textarea id="public_key" row="2" cols="100">
+                   </textarea>
+
+                   <p>Private Key</p>
+                   <textarea id="private_key" row="1" cols="100">
+                   </textarea>
+
+                    <p>Blockchain address</p>
+                   <textarea id="blockchain_address" row="1" cols="100">
+                   </textarea>
                 </div>
-                <br/>
-                <hr/>
+
                 <div>
-                      <h1>Send Money</h1>
+                    <h1>Send Money</h1>
                     <div>
-                        Address: <input id="recipient_address" size="100" type="text" />
-                        <br/>
-                        Amount: <input id="send_amount" type="text" />
-                        <br/>
+                        Address: <input id="recipient_address" size="100" type="text"></input>
+                        <br>
+                        Amount: <input id="send_amount" type="text"/>
+                        <br>
                         <button id="send_money">Send</button>
                     </div>
                 </div>
+
             </body>
             </html>
-            
             "#
         )
     }
@@ -373,7 +369,7 @@ impl ApiServer {
                 )
                 .route("/show_transactions", web::get().to(Self::show_transaction))
                 .route("/mining", web::get().to(Self::mining))
-                .route("/amount/{adddress}", web::get().to(Self::get_amount))
+                .route("/amount/{address}", web::get().to(Self::get_amount))
                 .route("/ping", web::get().to(Self::handle_ping))
                 .route(
                     "/sync_transaction",
@@ -386,9 +382,7 @@ impl ApiServer {
             .unwrap()
             .run()
             .await
-            .expect("error running the server");
-
-        // let server = HttpServer::new(|| App::new().route("/", web::get().to(Self::get_index)));
+            .expect("Error running the server");
     }
 
     pub fn sync_neighbors(&self) {

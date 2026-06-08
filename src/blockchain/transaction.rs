@@ -1,5 +1,6 @@
 use crate::blockchain::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json;
 use std::fmt;
 
 #[derive(Debug, Serialize)]
@@ -10,7 +11,7 @@ pub struct Transaction {
 }
 
 impl Transaction {
-    pub fn new(sender: Vec<u8>, recipient: Vec<u8>, value: f64) -> Self {
+    pub fn new(sender: Vec<u8>, recipient: Vec<u8>, value: f64) -> Transaction {
         Transaction {
             sender_address: sender,
             recipient_address: recipient,
@@ -19,15 +20,15 @@ impl Transaction {
     }
 }
 
-impl Serilization<Transaction> for Transaction {
+impl Serialization<Transaction> for Transaction {
     fn serialization(&self) -> Vec<u8> {
         /*
-        1. 8 bytes length of sender address vector
-        2. bytes for sender address
-        3. 8 bytes for length of recipiant addess
-        4. bytes of reciepant address vector
-        5. 8 bytes for length of the value
-        6. bytes of value field
+        1, 8 bytes for length of sender address vector
+        2, bytes for sender  address
+        3, 8 bytes for length of recipient address vector
+        4, bytes of recipient address vector
+        5, 8 bytes for length of the value
+        6, bytes of value field
         */
 
         let mut bin = Vec::<u8>::new();
@@ -46,7 +47,7 @@ impl Serilization<Transaction> for Transaction {
 
     fn deserialization(bytes: Vec<u8>) -> Transaction {
         let mut pos = 0;
-        //try_into is a trait uset o convert slice to array
+        //try_info is a trait used to convert slice in to array
         let len_sender = usize::from_be_bytes(bytes[pos..pos + 8].try_into().unwrap());
         let mut sender_address = Vec::<u8>::new();
         pos += 8;
@@ -55,7 +56,6 @@ impl Serilization<Transaction> for Transaction {
 
         let len_recipient = usize::from_be_bytes(bytes[pos..pos + 8].try_into().unwrap());
         pos += 8;
-
         let mut recipient_address = Vec::<u8>::new();
         recipient_address.extend_from_slice(&bytes[pos..pos + len_recipient]);
         pos += len_recipient;
@@ -77,12 +77,12 @@ impl fmt::Display for Transaction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "\n{}\nsender address: {:?}\nresciepent address: {:?}\nvalue: {}\n{}",
-            "_".repeat(48),
+            "{}\nsender address: {:?}\nrecipient address:{:?}\nvalue:{}\n{}",
+            "-".repeat(40),
             self.sender_address,
             self.recipient_address,
             self.value,
-            "_".repeat(48)
+            "-".repeat(40)
         )
     }
 }
