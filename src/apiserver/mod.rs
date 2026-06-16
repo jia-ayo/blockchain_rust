@@ -1,3 +1,4 @@
+use crate::apiserver;
 use crate::blockchain::{transaction::Transaction as BlockchainTransaction, BlockChain};
 use crate::wallet::{Transaction as WalletTranaction, Wallet};
 use actix_web::{web, App, HttpResponse, HttpServer};
@@ -8,6 +9,36 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+
+/*
+concensus -> nodes to have the same copy of blockchain
+s:5000, s:5001, s:5002
+tx:5000 tx:5000 tx:5000
+
+action: mine:
+
+s:5000 -> mine -> s:5001, s:5p2 to remove all the tx in their pool
+s:5000 -> after mining -> add a block to its chain ->  len of its own chain to change,
+may break the data constivency amount all nodes
+s:5001-> consensus  msg: 5001, 5002.
+
+s:5000 msg of consensus (lock the blockchain) -> s:5001 (return immediatly, use random timer)
+<- (blocked: require access to chain s:5000) msg of chains
+
+
+5001 recieve consnensus msg:
+1. send chaion msg to 5000, to grt the chain 
+2. send chain to 5002, to get the chain 
+3.if it recieve chains from 500, 5002
+4. it compare the len of its own chain with chain 5002, 5000 , 3 chsins
+5.if there is the longest chain is from 5000 or 5002
+6. replace its own chain with thte longest chain 
+
+its the same for 5002
+
+
+
+*/
 
 #[derive(Serialize, Deserialize, Debug)]
 struct PingResponse {
@@ -56,7 +87,7 @@ impl ApiServer {
 
     pub fn new(port: u16) -> Self {
         let cache = Arc::new(Mutex::new(HashMap::new()));
-        
+
         let neighbors = Arc::new(Mutex::new(vec![]));
         let candidates = Arc::new(Mutex::new(vec![]));
         let mut api_server = ApiServer {
@@ -117,8 +148,37 @@ impl ApiServer {
         if !is_mined {
             return HttpResponse::InternalServerError().json("mining fail");
         }
+        //1. notify peers to remove txs in their pool
+        Self::delete_neighbors_transaction_in_pool(api_server).await;
+        //2. send consensus msg to peers to ask them to update their own chain
+        Self::build_concensus(api_server).await?;
 
         HttpResponse::Ok().json("mining ok")
+    }
+
+    pub async fn delete_neighbors_transaction_in_pool(
+        api_server: &ApiServer,
+    ) -> Result<(), reqwest::Error> {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .no_proxy()
+            .build()?;
+
+        let neighbors = api_server.neighbors.lock().unwrap();
+        for neighbor in &*neighbors {
+            let url = format!("http://{}/delete_transaction", neighbor);
+            client.get(url).send().await?;
+        }
+
+        Ok(())
+    }
+
+    pub async fn delete_transaction_pool(data: web::Data<Arc<ApiServer>>) -> HttpResponse {
+        let api_server = data.get_ref();
+        let mut unlock_cache = api_server.cache.lock().unwrap();
+        let block_chain = unlock_cache.get_mut("blockchain").unwrap();
+        block_chain.transaction_pool.clear();
+        HttpResponse::Ok().json("transaction pool clear")
     }
 
     async fn get_wallet() -> HttpResponse {
@@ -374,6 +434,10 @@ impl ApiServer {
                 .route(
                     "/sync_transaction",
                     web::post().to(Self::handle_sync_transaction),
+                )
+                .route(
+                    "/delete_transaction",
+                    web::get().to(Self::delete_transaction_pool),
                 )
         });
         println!("Server running on port: {}", self.port);
